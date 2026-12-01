@@ -71,6 +71,6 @@
         "allocated_ram": 14,
         "total_cpu": 16,
         "total_ram": 32,
-        "execution_time_ms": 0.0201
+        "execution_time_ms": 0.1175
     }
 }
