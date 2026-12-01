@@ -1,322 +1,164 @@
-
+import json
 import time
+from pathlib import Path
+from typing import TypedDict
 
-# ==================================================
-# 1. CAPACITES DES WORKERS
-# ==================================================
-
-servers = {
-    "worker1": {"cpu": 4, "ram": 8},
-    "worker2": {"cpu": 8, "ram": 16},
-    "worker3": {"cpu": 4, "ram": 8}
-}
+from common.dataset import MICROSERVICES, WORKERS
+from common.metrics import calculate_metrics
 
 
-# ==================================================
-# 2. MICROSERVICES
-# ==================================================
-
-services = [
-    {"name": "auth", "tenant": "A", "cpu": 2, "ram": 2},
-    {"name": "products", "tenant": "B", "cpu": 3, "ram": 4},
-    {"name": "payment", "tenant": "A", "cpu": 2, "ram": 3},
-    {"name": "notification", "tenant": "C", "cpu": 1, "ram": 2},
-    {"name": "reservation", "tenant": "B", "cpu": 2, "ram": 3}
-]
+class EtatWorker(TypedDict):
+    name: str
+    total_cpu: int
+    total_ram: int
+    used_cpu: int
+    used_ram: int
 
 
-# ==================================================
-# 3. CALCUL DU SCORE BEST FIT
-# ==================================================
-
-def calculate_score(server_name, capacity, service, servers):
-
-    cpu_after = capacity["cpu"] - service["cpu"]
-    ram_after = capacity["ram"] - service["ram"]
-
-    cpu_score = cpu_after / servers[server_name]["cpu"]
-    ram_score = ram_after / servers[server_name]["ram"]
-
-    score = cpu_score + ram_score
-
-    return score
+class Affectation(TypedDict):
+    service: str
+    tenant: str
+    worker: str
+    cpu: int
+    ram: int
 
 
-# ==================================================
-# 4. ALGORITHME BEST FIT
-# ==================================================
+def creer_inventaire() -> list[EtatWorker]:
+    inventaire: list[EtatWorker] = []
 
-def best_fit(servers, services):
+    for spec in WORKERS:
+        inventaire.append(EtatWorker(
+            name=spec.name,
+            total_cpu=spec.total_cpu,
+            total_ram=spec.total_ram,
+            used_cpu=0,
+            used_ram=0,
+        ))
 
-    # Copier les capacités
-    remaining = {
-        name: {
-            "cpu": data["cpu"],
-            "ram": data["ram"]
-        }
-        for name, data in servers.items()
-    }
+    return inventaire
 
-    placements = []
-    unplaced = []
 
-    # Parcourir les microservices
-    for service in services:
+def calculer_cout(machine: EtatWorker, cpu_demande: int, ram_demandee: int) -> float:
+    cpu_apres = machine["total_cpu"] - machine["used_cpu"] - cpu_demande
+    ram_apres = machine["total_ram"] - machine["used_ram"] - ram_demandee
 
-        candidates = []
+    retour_cpu = cpu_apres / machine["total_cpu"]
+    retour_ram = ram_apres / machine["total_ram"]
 
-        print("\n----------------------------------")
-        print("Service :", service["name"])
-        print("CPU demandé :", service["cpu"])
-        print("RAM demandée :", service["ram"], "Go")
+    return retour_cpu + retour_ram
 
-        # Chercher tous les Workers admissibles
-        for server_name, capacity in remaining.items():
 
-            # Vérification CPU ET RAM
-            if (
-                capacity["cpu"] >= service["cpu"]
-                and capacity["ram"] >= service["ram"]
-            ):
+def choisir_cible(inventaire: list[EtatWorker], cpu_demande: int, ram_demandee: int):
+    candidats: list[tuple[float, EtatWorker]] = []
 
-                score = calculate_score(
-                    server_name,
-                    capacity,
-                    service,
-                    servers
-                )
+    for machine in inventaire:
+        cpu_disponible = machine["total_cpu"] - machine["used_cpu"]
+        ram_disponible = machine["total_ram"] - machine["used_ram"]
 
-                candidates.append((score, server_name))
+        if cpu_disponible >= cpu_demande and ram_disponible >= ram_demandee:
+            cout = calculer_cout(machine, cpu_demande, ram_demandee)
+            candidats.append((cout, machine))
 
-                print(
-                    server_name,
-                    "Score =",
-                    round(score, 4)
-                )
+    if not candidats:
+        return None
 
-            else:
+    return min(candidats, key=lambda candidat: candidat[0])[1]
 
-                print(
-                    server_name,
-                    "Non admissible"
-                )
 
-        # Aucun Worker admissible
-        if not candidates:
+def run_best_fit() -> dict:
+    inventaire = creer_inventaire()
+    affectations: list[Affectation] = []
+    rejets: list[str] = []
 
-            print("Service non placé :", service["name"])
+    horodatage = time.perf_counter()
 
-            unplaced.append(service["name"])
+    for microservice in MICROSERVICES:
+        destination = choisir_cible(
+            inventaire,
+            microservice.cpu,
+            microservice.ram,
+        )
 
+        if destination is None:
+            rejets.append(microservice.name)
             continue
 
-        # Choisir le score minimum
-        score, destination = min(candidates)
+        destination["used_cpu"] += microservice.cpu
+        destination["used_ram"] += microservice.ram
 
-        print("Worker choisi :", destination)
-        print("Meilleur score :", round(score, 4))
+        affectations.append(Affectation(
+            service=microservice.name,
+            tenant=microservice.tenant,
+            worker=destination["name"],
+            cpu=microservice.cpu,
+            ram=microservice.ram,
+        ))
 
-        # Mise à jour des ressources
-        remaining[destination]["cpu"] -= service["cpu"]
-        remaining[destination]["ram"] -= service["ram"]
+    temps_ms = (time.perf_counter() - horodatage) * 1000
 
-        # Enregistrer le placement
-        placements.append({
-            "service": service["name"],
-            "tenant": service["tenant"],
-            "cpu": service["cpu"],
-            "ram": service["ram"],
-            "server": destination,
-            "score": score
-        })
+    mesures = calculate_metrics(affectations, rejets, inventaire)
+    mesures["execution_time_ms"] = round(temps_ms, 4)
 
-    return placements, unplaced, remaining
+    return {
+        "algorithm": "Best Fit",
+        "assignments": affectations,
+        "unplaced": rejets,
+        "workers": inventaire,
+        "metrics": mesures,
+    }
 
 
-# ==================================================
-# 5. AFFICHAGE DES PLACEMENTS
-# ==================================================
+def presenter_rapport(data: dict) -> None:
+    print("\n========================================")
+    print("  Placement de type Best Fit")
+    print("========================================")
 
-def display_placements(placements):
-
-    print("\n======================================")
-    print("PLACEMENTS BEST FIT")
-    print("======================================")
-
-    for placement in placements:
-
+    print("\nListe des affectations")
+    for affectation in data["assignments"]:
         print(
-            f"{placement['service']:15} "
-            f"Tenant={placement['tenant']} "
-            f"Worker={placement['server']} "
-            f"CPU={placement['cpu']} "
-            f"RAM={placement['ram']} Go "
-            f"Score={placement['score']:.4f}"
+            f"* {affectation['service']}"
+            f"  | locataire={affectation['tenant']}"
+            f"  | worker={affectation['worker']}"
+            f"  | demande={affectation['cpu']} CPU/{affectation['ram']} Go"
         )
 
-
-# ==================================================
-# 6. AFFICHAGE DES SERVICES NON PLACES
-# ==================================================
-
-def display_unplaced(unplaced):
-
-    print("\n======================================")
-    print("SERVICES NON PLACES")
-    print("======================================")
-
-    if len(unplaced) == 0:
-
-        print("Aucun service non placé.")
-
-    else:
-
-        for service in unplaced:
-            print(service)
-
-
-# ==================================================
-# 7. AFFICHAGE DES RESSOURCES RESTANTES
-# ==================================================
-
-def display_resources(servers, remaining):
-
-    print("\n======================================")
-    print("RESSOURCES RESTANTES")
-    print("======================================")
-
-    for server_name, capacity in remaining.items():
-
-        print("\nWorker :", server_name)
+    print("\nBilan des ressources")
+    for noeud in data["workers"]:
+        libre_cpu = noeud["total_cpu"] - noeud["used_cpu"]
+        libre_ram = noeud["total_ram"] - noeud["used_ram"]
 
         print(
-            "CPU restant :",
-            capacity["cpu"],
-            "/",
-            servers[server_name]["cpu"]
+            f"{noeud['name']:8}  "
+            f"CPU {noeud['used_cpu']:2}/{noeud['total_cpu']} "
+            f"— RAM {noeud['used_ram']:2}/{noeud['total_ram']} Go  "
+            f"[libre: {libre_cpu} CPU, {libre_ram} Go RAM]"
         )
 
-        print(
-            "RAM restante :",
-            capacity["ram"],
-            "/",
-            servers[server_name]["ram"],
-            "Go"
-        )
+    print("\nIndicateurs de performance")
+    for cle, valeur in data["metrics"].items():
+        print(f"  - {cle}: {valeur}")
+
+    rejetes = data["unplaced"]
+    print("\nAucun emplacement disponible pour :", rejetes if rejetes else "aucun service")
 
 
-# ==================================================
-# 8. UTILISATION DES RESSOURCES
-# ==================================================
+def sauvegarder(data: dict) -> Path:
+    chemin = Path(__file__).parent / "results" / "best_fit_results.json"
+    chemin.parent.mkdir(parents=True, exist_ok=True)
 
-def display_usage(servers, remaining):
+    contenu = json.dumps(data, ensure_ascii=False, indent=4)
+    chemin.write_text(contenu, encoding="utf-8")
 
-    print("\n======================================")
-    print("UTILISATION DES RESSOURCES")
-    print("======================================")
-
-    total_cpu = 0
-    used_cpu_total = 0
-
-    total_ram = 0
-    used_ram_total = 0
-
-    for server_name, capacity in remaining.items():
-
-        cpu_total = servers[server_name]["cpu"]
-        ram_total = servers[server_name]["ram"]
-
-        cpu_used = cpu_total - capacity["cpu"]
-        ram_used = ram_total - capacity["ram"]
-
-        cpu_percentage = (cpu_used / cpu_total) * 100
-        ram_percentage = (ram_used / ram_total) * 100
-
-        total_cpu += cpu_total
-        used_cpu_total += cpu_used
-
-        total_ram += ram_total
-        used_ram_total += ram_used
-
-        print("\n", server_name)
-
-        print(
-            "CPU :",
-            cpu_used,
-            "/",
-            cpu_total,
-            f"({cpu_percentage:.2f}%)"
-        )
-
-        print(
-            "RAM :",
-            ram_used,
-            "/",
-            ram_total,
-            f"Go ({ram_percentage:.2f}%)"
-        )
-
-    print("\n--- UTILISATION GLOBALE ---")
-
-    print(
-        "CPU global :",
-        f"{(used_cpu_total / total_cpu) * 100:.2f}%"
-    )
-
-    print(
-        "RAM globale :",
-        f"{(used_ram_total / total_ram) * 100:.2f}%"
-    )
+    return chemin
 
 
-# ==================================================
-# 9. BILAN
-# ==================================================
+def main() -> None:
+    data = run_best_fit()
+    presenter_rapport(data)
 
-def display_summary(placements, unplaced, services):
+    fichier = sauvegarder(data)
+    print(f"\nRapport enregistré dans {fichier}")
 
-    print("\n======================================")
-    print("BILAN")
-    print("======================================")
-
-    print("Services demandés :", len(services))
-    print("Services placés :", len(placements))
-    print("Services non placés :", len(unplaced))
-
-    workers_used = set()
-
-    for placement in placements:
-        workers_used.add(placement["server"])
-
-    print("Workers utilisés :", len(workers_used))
-
-
-# ==================================================
-# 10. PROGRAMME PRINCIPAL
-# ==================================================
 
 if __name__ == "__main__":
-
-    start_time = time.perf_counter()
-
-    placements, unplaced, remaining = best_fit(
-        servers,
-        services
-    )
-
-    end_time = time.perf_counter()
-
-    execution_time_ms = (end_time - start_time) * 1000
-
-    display_placements(placements)
-
-    display_unplaced(unplaced)
-
-    display_resources(servers, remaining)
-
-    display_usage(servers, remaining)
-
-    display_summary(placements, unplaced, services)
-
-    print("\nTemps de décision :")
-    print(f"{execution_time_ms:.4f} ms")
+    main()
