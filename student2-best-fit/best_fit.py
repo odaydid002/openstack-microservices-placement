@@ -13,6 +13,8 @@ class EtatWorker(TypedDict):
     total_ram: int
     used_cpu: int
     used_ram: int
+    remaining_cpu: int
+    remaining_ram: int
 
 
 class Affectation(TypedDict):
@@ -33,6 +35,8 @@ def creer_inventaire() -> list[EtatWorker]:
             total_ram=spec.total_ram,
             used_cpu=0,
             used_ram=0,
+            remaining_cpu=spec.total_cpu,
+            remaining_ram=spec.total_ram,
         ))
 
     return inventaire
@@ -85,6 +89,8 @@ def run_best_fit() -> dict:
 
         destination["used_cpu"] += microservice.cpu
         destination["used_ram"] += microservice.ram
+        destination["remaining_cpu"] = destination["total_cpu"] - destination["used_cpu"]
+        destination["remaining_ram"] = destination["total_ram"] - destination["used_ram"]
 
         affectations.append(Affectation(
             service=microservice.name,
