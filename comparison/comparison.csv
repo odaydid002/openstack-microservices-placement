@@ -1,0 +1,4 @@
+algorithm,services_placed,services_unplaced,workers_used,cpu_utilization_percent,ram_utilization_percent,allocated_cpu,allocated_ram,total_cpu,total_ram,execution_time_ms
+First Fit,5,0,2,62.5,43.75,10,14,16,32,0.0393
+Best Fit,5,0,3,62.5,43.75,10,14,16,32,0.0941
+Round Robin,5,0,3,62.5,43.75,10,14,16,32,0.0455

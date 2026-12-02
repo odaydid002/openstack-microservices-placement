@@ -1,114 +1,221 @@
-
-import json
 import importlib
+import json
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RACINE_PROJET = Path(__file__).resolve().parent.parent
 
-RESULTS_DIR = (
-    PROJECT_ROOT
-    / "student1-first-fit"
-    / "results"
-)
+ALGORITHMES = {
+    "first_fit": {
+        "nom": "First Fit",
+        "module_placement": "student1-first-fit.first_fit",
+        "fonction_placement": "executer_first_fit",
+        "module_deploiement": "student1-first-fit.deploy",
+        "dossier_resultats": RACINE_PROJET / "student1-first-fit" / "results",
+        "nom_fichier": "first_fit_results.json",
+    },
+    "best_fit": {
+        "nom": "Best Fit",
+        "module_placement": "student2-best-fit.best_fit",
+        "fonction_placement": "run_best_fit",
+        "module_deploiement": "student2-best-fit.deploy",
+        "dossier_resultats": RACINE_PROJET / "student2-best-fit" / "results",
+        "nom_fichier": "best_fit_results.json",
+    },
+    "round_robin": {
+        "nom": "Round Robin",
+        "module_placement": "student3-round-robin.round_robin",
+        "fonction_placement": "placer_round_robin",
+        "module_deploiement": "student3-round-robin.deploy",
+        "dossier_resultats": RACINE_PROJET / "student3-round-robin" / "results",
+        "nom_fichier": "round_robin_results.json",
+    },
+}
 
-FIRST_FIT_RESULT = RESULTS_DIR / "first_fit_results.json"
+
+def fichier_resultat(cle_algorithme: str) -> Path:
+    configuration = ALGORITHMES[cle_algorithme]
+    return configuration["dossier_resultats"] / configuration["nom_fichier"]
 
 
-def run_first_fit():
-    """Execute First Fit and save its placement results."""
+def charger_module(nom_module: str):
+    return importlib.import_module(nom_module)
 
-    module = importlib.import_module(
-        "student1-first-fit.first_fit"
+
+def executer_algorithme(cle_algorithme: str) -> dict:
+    configuration = ALGORITHMES[cle_algorithme]
+
+    module = charger_module(configuration["module_placement"])
+    fonction = getattr(module, configuration["fonction_placement"])
+    resultat = fonction()
+
+    configuration["dossier_resultats"].mkdir(parents=True, exist_ok=True)
+    destination = fichier_resultat(cle_algorithme)
+
+    destination.write_text(
+        json.dumps(resultat, ensure_ascii=False, indent=4),
+        encoding="utf-8",
     )
 
-    result = module.run_first_fit()
+    afficher_resultat(configuration["nom"], resultat, destination)
+    return resultat
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    FIRST_FIT_RESULT.write_text(
-        json.dumps(result, indent=4),
-        encoding="utf-8"
-    )
+def afficher_resultat(nom: str, resultat: dict, destination: Path) -> None:
+    print(f"\n========== {nom.upper()} ==========")
 
-    print("\n========== FIRST FIT ==========")
-
-    for assignment in result["assignments"]:
+    for affectation in resultat["assignments"]:
         print(
-            f'{assignment["service"]:15} '
-            f'-> {assignment["worker"]}'
+            f"{affectation['service']:15} -> {affectation['worker']} "
+            f"(CPU {affectation['cpu']}, RAM {affectation['ram']} Go)"
         )
 
-    if result["unplaced"]:
-        print("\nUnplaced:", result["unplaced"])
+    if resultat["unplaced"]:
+        print("\nServices non placés :", ", ".join(resultat["unplaced"]))
     else:
-        print("\nUnplaced: None")
+        print("\nServices non placés : aucun")
 
-    print("\n========== METRICS ==========")
+    print("\nIndicateurs :")
+    for etiquette, valeur in resultat["metrics"].items():
+        print(f"  {etiquette} : {valeur}")
 
-    for name, value in result["metrics"].items():
-        print(f"{name}: {value}")
-
-    print(f"\nResults saved: {FIRST_FIT_RESULT}")
-
-    return result
+    print(f"\nRésultat enregistré : {destination}")
 
 
-def deploy_first_fit():
-    """Deploy containers using the saved First Fit assignments."""
+def deployer_algorithme(cle_algorithme: str) -> list[dict]:
+    destination = fichier_resultat(cle_algorithme)
 
-    module = importlib.import_module(
-        "student1-first-fit.deploy"
-    )
+    if not destination.exists():
+        raise FileNotFoundError(
+            f"Aucun placement {ALGORITHMES[cle_algorithme]['nom']} trouvé. "
+            "Exécutez d'abord l'algorithme."
+        )
 
-    module.deploy_services()
+    configuration = ALGORITHMES[cle_algorithme]
+    module = charger_module(configuration["module_deploiement"])
+
+    if not hasattr(module, "deploy_services"):
+        raise AttributeError("La fonction deploy_services est introuvable.")
+
+    return module.deploy_services()
 
 
-def start_controller():
-    """Main controller menu."""
+def charger_resultat(cle_algorithme: str) -> dict:
+    destination = fichier_resultat(cle_algorithme)
 
+    if not destination.exists():
+        raise FileNotFoundError(
+            f"Résultat {ALGORITHMES[cle_algorithme]['nom']} introuvable : {destination}"
+        )
+
+    with destination.open("r", encoding="utf-8") as fichier:
+        return json.load(fichier)
+
+
+def comparer_algorithmes() -> None:
+    print("\n========== COMPARAISON DES ALGORITHMES ==========")
+
+    trouve = False
+
+    for cle, configuration in ALGORITHMES.items():
+        try:
+            resultat = charger_resultat(cle)
+            trouve = True
+            mesures = resultat["metrics"]
+
+            print(f"\n{configuration['nom']} :")
+            print(f"  Placés : {mesures['services_placed']}")
+            print(f"  Non placés : {mesures['services_unplaced']}")
+            print(f"  Workers utilisés : {mesures['workers_used']}")
+            print(f"  Utilisation CPU : {mesures['cpu_utilization_percent']} %")
+            print(f"  Utilisation RAM : {mesures['ram_utilization_percent']} %")
+            print(f"  Temps : {mesures.get('execution_time_ms', 0)} ms")
+
+        except FileNotFoundError:
+            print(f"\n{configuration['nom']} : aucun résultat disponible")
+
+    if not trouve:
+        print("\nAucun résultat disponible. Exécutez au moins un algorithme.")
+
+
+def afficher_menu() -> None:
+    print("\n========================================")
+    print(" CONTRÔLEUR DE PLACEMENT DES MICROSERVICES")
+    print("========================================")
+    print("1. Exécuter First Fit")
+    print("2. Exécuter Best Fit")
+    print("3. Exécuter Round Robin")
+    print("4. Déployer le résultat First Fit")
+    print("5. Déployer le résultat Best Fit")
+    print("6. Déployer le résultat Round Robin")
+    print("7. Exécuter les trois algorithmes")
+    print("8. Comparer les résultats")
+    print("9. Quitter")
+
+
+def demander_deploiement(cle_algorithme: str) -> None:
+    reponse = input("\nLancer le déploiement Docker ? (o/n) : ").strip().lower()
+
+    if reponse == "o":
+        try:
+            deployer_algorithme(cle_algorithme)
+        except Exception as erreur:
+            print(f"\nÉchec du déploiement : {erreur}")
+    else:
+        print("\nDéploiement annulé.")
+
+
+def executer_tous() -> None:
+    print("\nCalcul des trois placements...")
+
+    for cle in ("first_fit", "best_fit", "round_robin"):
+        try:
+            executer_algorithme(cle)
+        except Exception as erreur:
+            print(f"\nErreur pour {ALGORITHMES[cle]['nom']} : {erreur}")
+
+    comparer_algorithmes()
+
+
+def start_controller() -> None:
     while True:
-        print("\n===================================")
-        print(" MICROservice PLACEMENT CONTROLLER")
-        print("===================================")
-        print("1. Run First Fit algorithm")
-        print("2. Deploy First Fit containers")
-        print("3. Run First Fit and deploy")
-        print("4. Exit")
-
-        choice = input("\nChoose an option (1-4): ").strip()
+        afficher_menu()
+        choix = input("\nVotre choix : ").strip()
 
         try:
-            if choice == "1":
-                run_first_fit()
+            if choix == "1":
+                executer_algorithme("first_fit")
+                demander_deploiement("first_fit")
 
-            elif choice == "2":
-                if not FIRST_FIT_RESULT.exists():
-                    print(
-                        "\nNo placement results found. "
-                        "Run First Fit first."
-                    )
-                else:
-                    deploy_first_fit()
+            elif choix == "2":
+                executer_algorithme("best_fit")
+                demander_deploiement("best_fit")
 
-            elif choice == "3":
-                run_first_fit()
+            elif choix == "3":
+                executer_algorithme("round_robin")
+                demander_deploiement("round_robin")
 
-                confirmation = input(
-                    "\nDeploy the five containers? (y/n): "
-                ).strip().lower()
+            elif choix == "4":
+                deployer_algorithme("first_fit")
 
-                if confirmation == "y":
-                    deploy_first_fit()
-                else:
-                    print("\nDeployment skipped.")
+            elif choix == "5":
+                deployer_algorithme("best_fit")
 
-            elif choice == "4":
-                print("\nController stopped.")
+            elif choix == "6":
+                deployer_algorithme("round_robin")
+
+            elif choix == "7":
+                executer_tous()
+
+            elif choix == "8":
+                comparer_algorithmes()
+
+            elif choix == "9":
+                print("\nContrôleur arrêté.")
                 break
 
             else:
-                print("\nInvalid choice. Select 1, 2, 3 or 4.")
+                print("\nChoix invalide. Sélectionnez une option de 1 à 9.")
 
-        except Exception as error:
-            print(f"\nOperation failed: {error}")
+        except Exception as erreur:
+            print(f"\nOpération impossible : {erreur}")

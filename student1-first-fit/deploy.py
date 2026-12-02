@@ -1,4 +1,3 @@
-
 import json
 import subprocess
 from pathlib import Path
@@ -32,7 +31,7 @@ def run_command(command):
 def deploy_services():
     if not RESULT_FILE.exists():
         raise FileNotFoundError(
-            "First Fit results not found. Run the First Fit algorithm first."
+            "Résultats First Fit introuvables. Exécutez d'abord l'algorithme First Fit."
         )
 
     # Read the placement decisions.
@@ -52,7 +51,7 @@ def deploy_services():
         container_name = f"tp-{service}"
         host_port = PORTS[service]
 
-        print(f"\nDeploying {service} on simulated {worker}...")
+        print(f"\nDéploiement de {service} sur le Worker simulé {worker}...")
 
         # Remove an older container with the same name, if present.
         subprocess.run(
@@ -84,28 +83,28 @@ def deploy_services():
             "image": IMAGE,
             "port": host_port,
             "url": f"http://localhost:{host_port}",
-            "status": "launched"
+            "status": "lancé"
         })
 
-        print(f"  Container: {container_name}")
-        print(f"  Worker: {worker}")
-        print(f"  URL: http://localhost:{host_port}")
+        print(f"  Conteneur : {container_name}")
+        print(f"  Worker : {worker}")
+        print(f"  URL : http://localhost:{host_port}")
 
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     with open(OUTPUT_FILE, "w", encoding="utf-8") as file:
-        json.dump(deployment_results, file, indent=4)
+        json.dump(deployment_results, file, indent=4, ensure_ascii=False)
 
-    print("\n========== DEPLOYMENT SUMMARY ==========")
-    print(f"Containers launched: {len(deployment_results)}")
-    print(f"Results saved to: {OUTPUT_FILE}")
+    print("\n========== RÉSUMÉ DU DÉPLOIEMENT ==========")
+    print(f"Conteneurs lancés : {len(deployment_results)}")
+    print(f"Résultats enregistrés dans : {OUTPUT_FILE}")
 
 
 if __name__ == "__main__":
     try:
         deploy_services()
     except (FileNotFoundError, subprocess.CalledProcessError) as error:
-        print(f"\nDeployment failed: {error}")
+        print(f"\nÉchec du déploiement : {error}")
 
         if isinstance(error, subprocess.CalledProcessError):
             print(error.stderr)

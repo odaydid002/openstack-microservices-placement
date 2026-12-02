@@ -44,21 +44,27 @@
             "total_cpu": 4,
             "total_ram": 8,
             "used_cpu": 4,
-            "used_ram": 5
+            "used_ram": 5,
+            "remaining_cpu": 0,
+            "remaining_ram": 3
         },
         {
             "name": "worker2",
             "total_cpu": 8,
             "total_ram": 16,
             "used_cpu": 6,
-            "used_ram": 9
+            "used_ram": 9,
+            "remaining_cpu": 2,
+            "remaining_ram": 7
         },
         {
             "name": "worker3",
             "total_cpu": 4,
             "total_ram": 8,
             "used_cpu": 0,
-            "used_ram": 0
+            "used_ram": 0,
+            "remaining_cpu": 4,
+            "remaining_ram": 8
         }
     ],
     "metrics": {
@@ -71,6 +77,6 @@
         "allocated_ram": 14,
         "total_cpu": 16,
         "total_ram": 32,
-        "execution_time_ms": 0.1175
+        "execution_time_ms": 0.0393
     }
 }
